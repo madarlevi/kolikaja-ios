@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 madarlevi
+#
+# CI for madarlevi/kolikaja-ios.
+# - contract: downloads the contract release pinned in api-version.txt, verifies api-contract.sha256,
+#   regenerates KoliKajaAPI/ and fails if the result differs from the committed package.
+# - client-build: compiles the generated Swift package on macOS.
+# - ios: SwiftLint, xcodebuild build and test on an available iOS simulator.
+#   Skipped until the Xcode project (KoliKaja.xcodeproj) exists.
+# Third-party actions are pinned to full commit SHAs; only GITHUB_TOKEN is used.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "47 4 * * 1" # weekly: catches a replaced or removed contract release asset
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "24"
+  JAVA_VERSION: "17"
+  ACTIONLINT_VERSION: "v1.7.12"
+
+jobs:
+  detect:
+    name: Detect components
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      xcodeproj: ${{ steps.files.outputs.xcodeproj }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check which components exist
+        id: files
+        run: echo "xcodeproj=${{ hashFiles('KoliKaja.xcodeproj/project.pbxproj') != '' }}" | tee -a "$GITHUB_OUTPUT"
+
+  contract:
+    name: Contract release and generated client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Download the pinned contract, verify the checksum, regenerate the client
+        run: scripts/gen-client.sh
+      - name: Fail if the committed client differs
+        run: |
+          changes="$(git status --porcelain -- KoliKajaAPI)"
+          if [ -n "$changes" ]; then
+            echo "$changes" | head -50
+            git diff --stat -- KoliKajaAPI | tail -5
+            echo "::error::KoliKajaAPI/ differs from the client generated from $(cat api-version.txt); run scripts/gen-client.sh and commit the result"
+            exit 1
+          fi
+          echo "KoliKajaAPI/ matches the contract $(cat api-version.txt)"
+
+  client-build:
+    name: Build the generated Swift package (macOS)
+    needs: contract
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: swift build
+        run: swift build --package-path KoliKajaAPI
+
+  workflows:
+    name: Workflow lint (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: actionlint (with shellcheck)
+        run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}" -color
+
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  ios:
+    name: iOS (SwiftLint, build, test)
+    needs: [detect, contract]
+    if: needs.detect.outputs.xcodeproj == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: SwiftLint
+        run: |
+          if ! command -v swiftlint >/dev/null 2>&1; then
+            brew install swiftlint
+          fi
+          swiftlint lint --strict
+      - name: Pick an available iPhone simulator
+        id: simulator
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              if "iOS" in runtime:
+                  for device in devices[runtime]:
+                      if device["name"].startswith("iPhone"):
+                          print(device["udid"])
+                          raise SystemExit
+          raise SystemExit("no available iPhone simulator")
+          ')"
+          echo "udid=$udid" | tee -a "$GITHUB_OUTPUT"
+      - name: Build
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: xcodebuild -project KoliKaja.xcodeproj -scheme KoliKaja -destination "id=${UDID}" build
+      - name: Test
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: xcodebuild -project KoliKaja.xcodeproj -scheme KoliKaja -destination "id=${UDID}" test

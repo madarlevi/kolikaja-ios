@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 madarlevi
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+# Swift packages: added with the Xcode project in phase 6. The generated KoliKajaAPI package has no
+# dependencies and must only change through scripts/gen-client.sh, so Dependabot does not watch it.
