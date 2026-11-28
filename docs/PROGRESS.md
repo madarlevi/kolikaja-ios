@@ -17,9 +17,9 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done and verified
       `90dc14413a731e0b943d4987c515d3db703b733915d50e4ac08f77c4e2a1f859`.
 - [x] Generated Swift package `KoliKajaAPI/` (OpenAPI Generator 7.28.0, `swift6`; 177 source files);
       generation verified deterministic locally.
-- [~] CI (`.github/workflows/ci.yml`): contract download + checksum + regeneration diff, `swift build` of the
-      generated package on macOS, gitleaks, actionlint; app job (SwiftLint, xcodebuild build and test on an iOS
-      simulator) skipped until the Xcode project exists. First run: see the verification log.
+- [x] CI (`.github/workflows/ci.yml`): contract download + checksum + regeneration diff, `swift build` of the
+      generated package on macOS, gitleaks, actionlint verified green (verification log); app job (SwiftLint,
+      xcodebuild build and test on an iOS simulator) skipped until the Xcode project exists.
 
 ## Phase 6 – iOS application (not started; do not start before the maintainer asks)
 - [ ] Xcode project (`KoliKaja.xcodeproj`, scheme `KoliKaja`), local package `KoliKajaAPI`, SwiftLint
@@ -42,3 +42,5 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done and verified
 |------|------|--------|
 | 2026-11-26 | Client generation (local, Windows, OpenAPI Generator 7.28.0, `swift6`) | PASS: 177 Swift files, Package.swift, VERSION; repeated run gives an identical tree hash; no CR line endings; no timestamps. |
 | 2026-11-26 | Compile the generated package / app build | NOT VERIFIED locally (no macOS); verified by CI, see below. |
+| 2026-11-28 | First CI run (initial push to `main`): https://github.com/madarlevi/kolikaja-ios/actions/runs/46130334033 | Contract job PASS: downloaded `openapi-v0.1.0.yaml` from the madarlevi/kolikaja release, checksum matches, the client regenerated on Linux is identical to the committed `KoliKajaAPI/` (generated on Windows), so generation is deterministic across platforms; actionlint PASS; `swift build` of the generated package on `macos-latest` PASS; iOS app job skipped (no Xcode project yet). gitleaks could not run: on the first push to an empty repository gitleaks-action scans `<first commit>^..<head>` and the root commit has no parent (git error; "no leaks found in partial scan"). |
+| 2026-11-28 | Full CI run (`workflow_dispatch`, whole history): https://github.com/madarlevi/kolikaja-ios/actions/runs/46130436654 | PASS: gitleaks over the whole history, contract and client check, `swift build` of the generated package on macOS, actionlint; iOS app job skipped (no Xcode project yet). Later pushes have a valid range, so the first-push problem does not recur. |
