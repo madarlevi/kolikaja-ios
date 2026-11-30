@@ -31,6 +31,13 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done and verified
 - [ ] Security gate: CI green + `security-reviewer` subagent, no open high/critical findings
 - [ ] Legal: THIRD_PARTY_LICENSES for Swift packages, About screen audit, App Store distribution question
 
+## GitLab backup mirror and GitLab CI (2026-11-30, I-06)
+- [x] `.github/workflows/mirror.yml` pushes each pushed branch and tag to gitlab.com/madarlevi/kolikaja-ios with the
+  repository secret `GITLAB_MIRROR_TOKEN`; `.gitlab-ci.yml` mirrors the Linux-capable CI jobs (contract, gitleaks, actionlint; macOS jobs not ported (no macOS runners on the Free tier)).
+- Lint: GitLab CI lint API (`projects/madarlevi%2Fkolikaja-ios/ci/lint`) answers `valid: true`; actionlint passes on the GitHub workflows.
+- **Not verified** until the maintainer verifies the GitLab account (identity verification) and adds `GITLAB_MIRROR_TOKEN`;
+  no GitLab pipeline or mirror push has run yet.
+
 ## Open items for the maintainer
 1. Security contact for SECURITY.md (`TODO(operator)`).
 2. App Store distribution and the AGPL: decide before the first App Store release (legal question, not a
